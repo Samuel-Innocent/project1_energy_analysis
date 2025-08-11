@@ -1,0 +1,19 @@
+# .gitignore
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual environment
+venv/
+.venv/
+
+# Data/cache
+data/raw/
+data/processed/
+cache/
+
+# OS files
+.DS_Store
+Thumbs.db

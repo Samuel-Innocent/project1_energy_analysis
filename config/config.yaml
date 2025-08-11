@@ -1,0 +1,14 @@
+cities:
+  New York: USW00094728
+  Los Angeles: USW00023174
+  Chicago: USW00094846
+  Houston: USW00012918
+  Phoenix: USW00023183
+
+eia_regions:
+  New York: NYIS
+  Los Angeles: CISO
+  Chicago: MISO
+  Houston: ERCO
+  Phoenix: SRCA
+
