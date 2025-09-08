@@ -10,7 +10,6 @@ The purpose is to demonstrate practical, real-world problem-solving skills, espe
 ## Most Effective Prompts
 - *"Enhance the Streamlit dashboard to meet the visualization requirements: interactive map, dropdown menu, dual-axis time series, correlation plot with regression, and usage patterns heatmap"*
 - *"Rewrite the pipeline so it works with my `combined_data.csv` structure"*
-- *"Help me debug why my NOAA API fetch is failing"*
 
 These prompts provided targeted, structured instructions that allowed the AI to return production-ready code with minimal edits.
 

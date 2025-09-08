@@ -1,8 +1,0 @@
-pandas
-requests
-python-dotenv
-pyyaml
-streamlit
-plotly
-scikit-learn
-statsmodels>=0.13.5

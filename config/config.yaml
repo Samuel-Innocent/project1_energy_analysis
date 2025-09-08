@@ -1,14 +1,27 @@
+# config/config.yaml
 cities:
-  New York: USW00094728
-  Los Angeles: USW00023174
-  Chicago: USW00094846
-  Houston: USW00012918
-  Phoenix: USW00023183
-
-eia_regions:
-  New York: NYIS
-  Los Angeles: CISO
-  Chicago: MISO
-  Houston: ERCO
-  Phoenix: SRCA
-
+  New York:
+    station: "GHCND:USW00094728"
+    region: "NYIS"
+    lat: 40.7128
+    lon: -74.0060
+  Chicago:
+    station: "GHCND:USW00094846"
+    region: "PJM"
+    lat: 41.8781
+    lon: -87.6298
+  Houston:
+    station: "GHCND:USW00012960"
+    region: "ERCO"
+    lat: 29.7604
+    lon: -95.3698
+  Phoenix:
+    station: "GHCND:USW00023183"
+    region: "AZPS"
+    lat: 33.4484
+    lon: -112.0740
+  Seattle:
+    station: "GHCND:USW00024233"
+    region: "SCL"
+    lat: 47.6062
+    lon: -122.3321

@@ -1,0 +1,20 @@
+[project]
+name = "project1-energy-analysis"
+version = "0.1.0"
+description = "US Weather + Energy Analysis Pipeline"
+requires-python = ">=3.10"
+dependencies = [
+  "pandas>=2.2",
+  "numpy>=1.26",
+  "python-dotenv>=1.0",
+  "requests>=2.32",
+  "plotly>=5.23",
+  "statsmodels>=0.14",
+  "streamlit>=1.37",
+  "pyyaml>=6.0",
+]
+
+[tool.uv]
+dev-dependencies = [
+  "pytest>=8.0"
+]

@@ -1,33 +1,44 @@
+# src/data_processor.py
 import pandas as pd
+from pathlib import Path
+from datetime import datetime, timezone
+import logging
 
-def clean_weather_data(df):
-    """
-    Clean and transform weather data: rename columns, convert date format, and handle missing values.
-    """
-    df = df.rename(columns={'date': 'Date', 'value': 'AvgTemperature'})
-    df['Date'] = pd.to_datetime(df['Date'])
-    df = df.dropna()
-    return df
+logger = logging.getLogger("data_processor")
+BASE_DIR = Path(__file__).resolve().parents[1]
+PROCESSED_DIR = BASE_DIR / "data" / "processed"
+PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 
-def clean_energy_data(df):
-    """
-    Clean and transform energy data: ensure Date column is datetime type and drop nulls.
-    """
-    df['Date'] = pd.to_datetime(df['Date'])
-    df = df.dropna()
-    return df
 
-def merge_datasets(weather_df, energy_df):
-    """
-    Merge weather and energy datasets on the Date column (using date only).
-    """
-    weather_df['Date'] = pd.to_datetime(weather_df['Date']).dt.date
-    energy_df['Date'] = pd.to_datetime(energy_df['Date']).dt.date
-    merged_df = pd.merge(weather_df, energy_df, on='Date')
+def clean_weather_df(df: pd.DataFrame) -> pd.DataFrame:
+    if df.empty:
+        return df
+    df = df.copy()
+    if "Date" in df.columns:
+        df["Date"] = pd.to_datetime(df["Date"]).dt.date
+    if "AvgTemperature" in df.columns:
+        df["AvgTemperature"] = pd.to_numeric(df["AvgTemperature"], errors="coerce")
+    # Keep only Date, TMAX, TMIN, AvgTemperature
+    cols = [c for c in ["Date", "TMAX", "TMIN", "AvgTemperature"] if c in df.columns]
+    return df[cols]
 
-    # Optional: log common dates for debugging
-    print("✅ Weather dates:", weather_df['Date'].min(), "to", weather_df['Date'].max())
-    print("✅ Energy dates:", energy_df['Date'].min(), "to", energy_df['Date'].max())
-    print("✅ Common dates found:", len(set(weather_df['Date']).intersection(set(energy_df['Date']))))
 
-    return merged_df
+def clean_energy_df(df: pd.DataFrame) -> pd.DataFrame:
+    if df.empty:
+        return df
+    df = df.copy()
+    if "Date" in df.columns:
+        df["Date"] = pd.to_datetime(df["Date"]).dt.date
+    if "EnergyConsumption" in df.columns:
+        df["EnergyConsumption"] = pd.to_numeric(df["EnergyConsumption"], errors="coerce")
+    return df[["Date", "EnergyConsumption"]]
+
+
+def merge_on_date(weather_df: pd.DataFrame, energy_df: pd.DataFrame) -> pd.DataFrame:
+    if weather_df.empty or energy_df.empty:
+        return pd.DataFrame()
+    w = clean_weather_df(weather_df)
+    e = clean_energy_df(energy_df)
+    merged = pd.merge(w, e, on="Date", how="inner")
+    merged["ProcessedAt"] = datetime.now(timezone.utc)
+    return merged
