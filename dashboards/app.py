@@ -17,7 +17,7 @@ if str(BASE_DIR) not in sys.path:
 
 from src.analysis import data_quality_report
 
-# load city config
+# --- CONFIGURATION & SETUP ---
 cfg_path = BASE_DIR / "config" / "config.yaml"
 if cfg_path.exists():
     with open(cfg_path) as f:
@@ -33,208 +33,279 @@ else:
     }
 
 st.set_page_config(
-    page_title="US Weather + Energy Dashboard",
-    page_icon=":bar_chart:",
+    page_title="US Energy Insights",
+    page_icon="⚡",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
-st.markdown(
-    """
+# --- ADAPTIVE CSS ---
+# This CSS uses variables that change automatically with Light/Dark mode
+st.markdown("""
     <style>
-    .main {background-color: #f5f7fa;}
-    .css-18e3th9 {padding-top: 2rem;}
+        .block-container {padding-top: 1.5rem; padding-bottom: 3rem;}
+        
+        /* KPI Cards: Use a semi-transparent background that works on both dark/light */
+        [data-testid="stMetric"] {
+            background-color: rgba(128, 128, 128, 0.1); 
+            border: 1px solid rgba(128, 128, 128, 0.2);
+            border-radius: 8px;
+            padding: 15px;
+        }
+        
+        /* Headers */
+        h1 {font-size: 2.2rem;}
+        h2 {font-size: 1.6rem; margin-top: 2.5rem; padding-bottom: 10px; border-bottom: 1px solid rgba(128, 128, 128, 0.2);}
+        .stCaption {font-size: 0.9rem;}
     </style>
-    """,
-    unsafe_allow_html=True
-)
+""", unsafe_allow_html=True)
 
-st.image("https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/US_energy_logo.png/320px-US_energy_logo.png", width=80)
-st.title("US Weather + Energy Analysis Dashboard")
-st.caption("Live trends and insights for 5 major US cities")
-st.markdown("Combine NOAA weather (TMAX/TMIN) with EIA energy to analyze demand patterns.")
-
+# --- DATA LOADING ---
 @st.cache_data(ttl=60)
 def load_data():
     """Load the latest processed data file from the pipeline."""
     processed_dir = BASE_DIR / "data" / "processed"
     if not processed_dir.exists():
         st.error(f"Processed data directory not found: {processed_dir}")
-        return pd.DataFrame()
+        return pd.DataFrame(), ""
 
     csv_files = list(processed_dir.glob("combined_data_*.csv"))
     if not csv_files:
         st.warning("No data files found. Please run the pipeline first: `python -m src.pipeline`")
-        return pd.DataFrame()
+        return pd.DataFrame(), ""
 
     latest_file = max(csv_files, key=lambda p: p.stat().st_mtime)
-    st.info(f"Loading data from: `{latest_file.name}`")
     df = pd.read_csv(latest_file)
     df["Date"] = pd.to_datetime(df["Date"])
+    
+    # Convert Celsius (from API) to Fahrenheit
+    df["AvgTemperature"] = (df["AvgTemperature"] * 9/5) + 32
+    
     # Add lat/lon from config
     df["lat"] = df["City"].map(lambda c: CITY_META.get(c, {}).get("lat"))
     df["lon"] = df["City"].map(lambda c: CITY_META.get(c, {}).get("lon"))
-    return df
+    return df, latest_file.name
 
-df_full = load_data()
+df_full, filename = load_data()
 
-# Sidebar controls
-st.sidebar.header("Filters")
+# --- SIDEBAR & FILTERS ---
+st.sidebar.title("⚡ Control Panel")
+st.sidebar.markdown("Filter data by date and location.")
+
 if not df_full.empty:
     min_date = df_full["Date"].min().date()
     max_date = df_full["Date"].max().date()
+    
     start_date = st.sidebar.date_input("Start date", min_date, min_value=min_date, max_value=max_date)
     end_date = st.sidebar.date_input("End date", max_date, min_value=min_date, max_value=max_date)
-    city_options = df_full["City"].unique().tolist()
-    selected_cities = st.sidebar.multiselect("Cities", city_options, default=city_options)
-    # Filter data based on selection
-    df = df_full[df_full["City"].isin(selected_cities) & (df_full["Date"].dt.date >= start_date) & (df_full["Date"].dt.date <= end_date)]
+    
+    city_options = sorted(df_full["City"].unique().tolist())
+    selected_cities = st.sidebar.multiselect("Select Cities", city_options, default=city_options)
+    
+    # Apply Filters
+    df = df_full[
+        (df_full["City"].isin(selected_cities)) & 
+        (df_full["Date"].dt.date >= start_date) & 
+        (df_full["Date"].dt.date <= end_date)
+    ]
 else:
     df = pd.DataFrame()
+    start_date, end_date = None, None
+    selected_cities = []
 
-st.caption(f"Displaying data for: {start_date.isoformat() if not df.empty else 'N/A'} → {end_date.isoformat() if not df.empty else 'N/A'}  •  Last refresh: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')} UTC")
-st.markdown("---")
+st.sidebar.markdown("---")
+st.sidebar.caption(f"Source File: `{filename}`")
+st.sidebar.caption(f"Last Update: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}")
 
-# Data quality
-with st.expander("📋 Data Quality Report"):
-    q = data_quality_report(df)
-    st.json(q)
-    st.markdown("**Checks explained**")
-    st.write("- `missing_values`: how many nulls per column")
-    st.write("- `outliers_temp`: temps >130°F or < -50°F (implausible)")
-    st.write("- `outliers_energy`: negative consumption entries (invalid)")
-    st.write("- `freshness`: most recent Date in dataset")
+# --- MAIN DASHBOARD ---
+st.title("US Weather & Energy Analysis ⚡")
+st.markdown("Analyze the correlation between temperature fluctuations and energy demand across major US regions.")
 
-if df.empty or df_full.empty:
-    st.warning("No data available for the selected filters.")
+if df.empty:
+    st.warning("No data available for the selected filters. Please adjust your selection.")
 else:
-    # --- Visualization 1: Map ---
-    st.subheader("🗺️ Geographic Overview")
-    latest = df.groupby("City").apply(lambda g: g.sort_values("Date").iloc[-1]).reset_index(drop=True)
+    # 1. KEY METRICS ROW
+    kpi1, kpi2, kpi3, kpi4 = st.columns(4)
+    
+    avg_temp = df["AvgTemperature"].mean()
+    total_energy = df["EnergyConsumption"].sum() / 1e6  # Convert to GWh or Millions
+    
+    kpi1.metric("Avg Temperature", f"{avg_temp:.1f}°F")
+    kpi2.metric("Total Energy Load", f"{total_energy:.1f}M MWh")
+    kpi3.metric("Cities Tracked", len(selected_cities))
+    kpi4.metric("Days of Data", (end_date - start_date).days + 1)
 
-    # Calculate pct_change from yesterday using the full, unfiltered dataframe for robustness
-    df_full['YesterdayEnergy'] = df_full.groupby('City')['EnergyConsumption'].shift(1)
-    df_full['pct_change'] = ((df_full['EnergyConsumption'] - df_full['YesterdayEnergy']) / df_full['YesterdayEnergy']) * 100
+    # 2. GEOGRAPHIC OVERVIEW
+    st.header("1. Geographic Overview")
+    col_map, col_details = st.columns([3, 1])
+    
+    with col_map:
+        latest = df.groupby("City").apply(lambda g: g.sort_values("Date").iloc[-1]).reset_index(drop=True)
+        
+        # Calculate % change
+        df_full['YesterdayEnergy'] = df_full.groupby('City')['EnergyConsumption'].shift(1)
+        df_full['pct_change'] = ((df_full['EnergyConsumption'] - df_full['YesterdayEnergy']) / df_full['YesterdayEnergy']) * 100
+        latest = pd.merge(latest, df_full[['City', 'Date', 'pct_change']], on=['City', 'Date'], how='left').fillna(0)
 
-    # Merge the calculated pct_change into the 'latest' dataframe
-    latest = pd.merge(latest, df_full[['City', 'Date', 'pct_change']], on=['City', 'Date'], how='left')
-    latest['pct_change'] = latest['pct_change'].fillna(0.0)
+        # Map Plot
+        map_fig = px.scatter_mapbox(
+            latest,
+            lat="lat",
+            lon="lon",
+            color="EnergyConsumption",
+            size="EnergyConsumption",
+            hover_name="City",
+            hover_data={
+                "lat": False, "lon": False,
+                "AvgTemperature": ":.1f",
+                "EnergyConsumption": ":,.0f",
+                "pct_change": ":.1f%"
+            },
+            zoom=2.5,
+            center={"lat": 39.8283, "lon": -98.5795}, 
+            color_continuous_scale="RdYlGn_r",
+            size_max=40,
+            height=600
+        )
+        map_fig.update_traces(marker=dict(sizemin=10))
+        map_fig.update_layout(mapbox_style="carto-positron", margin={"r":0,"t":0,"l":0,"b":0})
+        st.plotly_chart(map_fig, use_container_width=True)
 
-    color_map = {
-        "Normal": "green",
-        "High": "red",
-        "Low": "blue"
-    }
+    with col_details:
+        st.markdown("### Live City Stats")
+        st.markdown("Most recent reading per city:")
+        stats_df = latest[["City", "AvgTemperature", "pct_change"]].copy()
+        stats_df.columns = ["City", "Temp (°F)", "Vs Yesterday"]
+        st.dataframe(
+            stats_df.style.format({"Temp (°F)": "{:.1f}", "Vs Yesterday": "{:+.1f}%"})
+            .background_gradient(subset=["Vs Yesterday"], cmap="RdYlGn_r"),
+            hide_index=True,
+            use_container_width=True,
+            height=400
+        )
 
-    # Determine usage level for coloring
-    latest["UsageLevel"] = pd.cut(latest["EnergyConsumption"],
-                                   bins=[-1, 100, 500, 1000, float("inf")],
-                                   labels=["Very Low", "Low", "High", "Very High"])
-
-    # Restore: Use scatter_mapbox instead of scatter_map
-    map_fig = px.scatter_mapbox(
-        latest,
-        lat="lat",
-        lon="lon",
-        color="EnergyConsumption",
-        size="EnergyConsumption",
-        hover_name="City",
-        hover_data={
-            "Current Temp (°F)": latest["AvgTemperature"],
-            "Today's Usage": latest["EnergyConsumption"]
-        },
-        zoom=3,
-        title="Current Temperature & Energy Usage by City",
-        color_continuous_scale="YlOrRd"  # Yellow to Red, with Red as high usage
-    )
-    map_fig.update_layout(mapbox_style="open-street-map")
-    st.plotly_chart(map_fig, use_container_width=True)
-    st.markdown(
-        "**Legend:** Color corresponds to energy consumption, with red indicating higher usage and yellow indicating lower usage."
-    )
-
-    # --- Visualization 2: Time series (dual axis) ---
-    st.subheader("📈 Time Series Analysis")
-    city_choice = st.selectbox("Choose city", ["All Cities"] + selected_cities)
-    if city_choice == "All Cities":
+    # 3. TIME SERIES
+    st.header("2. Demand & Temperature Trends")
+    ts_city = st.selectbox("Select City for Detailed Trend", ["All Cities"] + selected_cities)
+    
+    if ts_city == "All Cities":
         ts = df.groupby("Date").agg({"AvgTemperature": "mean", "EnergyConsumption": "sum"}).reset_index()
+        title_text = "Aggregated View (All Selected Cities)"
     else:
-        ts = df[df["City"] == city_choice].copy()
+        ts = df[df["City"] == ts_city].copy()
+        title_text = f"{ts_city} Trends"
 
-    if ts.empty:
-        st.info("No time series data to show.")
-    else:
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(x=ts["Date"], y=ts["AvgTemperature"], name="Temperature (°F)", mode="lines", line=dict(width=2)))
-        fig.add_trace(go.Scatter(x=ts["Date"], y=ts["EnergyConsumption"], name="Energy Consumption", mode="lines", line=dict(width=2, dash="dot"), yaxis="y2"))
-        # weekend shading
-        start = ts["Date"].min().date()
-        end = ts["Date"].max().date()
-        cur = start
-        shapes = []
-        while cur <= end:
-            if cur.weekday() >= 5:
-                shapes.append(dict(type="rect", xref="x", yref="paper", x0=pd.Timestamp(cur), x1=pd.Timestamp(cur + timedelta(days=1)),
-                                   y0=0, y1=1, fillcolor="LightGrey", opacity=0.2, line_width=0))
-            cur += timedelta(days=1)
-        fig.update_layout(shapes=shapes)
-        fig.update_layout(xaxis=dict(title="Date"),
-                          yaxis=dict(title="Temperature (°F)"),
-                          yaxis2=dict(title="Energy Consumption", overlaying="y", side="right"),
-                          legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-                          height=480)
-        st.plotly_chart(fig, use_container_width=True)
+    fig_ts = go.Figure()
+    
+    # Temperature Line
+    fig_ts.add_trace(go.Scatter(
+        x=ts["Date"], y=ts["AvgTemperature"],
+        name="Temperature (°F)", mode="lines",
+        line=dict(color="#3b82f6", width=3)
+    ))
+    
+    # Energy Line
+    fig_ts.add_trace(go.Scatter(
+        x=ts["Date"], y=ts["EnergyConsumption"],
+        name="Energy Load", mode="lines",
+        line=dict(color="#ef4444", width=3, dash="dot"),
+        yaxis="y2"
+    ))
 
-    # --- Visualization 3: Correlation scatter + regression eqn + R^2 ---
-    st.subheader("📊 Correlation Analysis")
+    # Weekend Shading
+    start, end = ts["Date"].min().date(), ts["Date"].max().date()
+    cur = start
+    shapes = []
+    while cur <= end:
+        if cur.weekday() >= 5:
+            shapes.append(dict(
+                type="rect", xref="x", yref="paper",
+                x0=pd.Timestamp(cur), x1=pd.Timestamp(cur + timedelta(days=1)),
+                y0=0, y1=1, fillcolor="gray", opacity=0.1, line_width=0
+            ))
+        cur += timedelta(days=1)
+
+    fig_ts.update_layout(
+        title=title_text,
+        shapes=shapes,
+        xaxis=dict(title="Date"),
+        yaxis=dict(title="Temperature (°F)", showgrid=False),
+        yaxis2=dict(title="Energy Consumption", overlaying="y", side="right", showgrid=True),
+        legend=dict(orientation="h", y=1.1),
+        hovermode="x unified",
+        height=600
+    )
+    st.plotly_chart(fig_ts, use_container_width=True)
+
+    # 4. CORRELATION ANALYSIS
+    st.header("3. Correlation Analysis")
     corr_df = df.dropna(subset=["AvgTemperature", "EnergyConsumption"])
-    if corr_df.empty:
-        st.info("Not enough data for correlation.")
-    else:
-        scatter = px.scatter(corr_df, x="AvgTemperature", y="EnergyConsumption", color="City", hover_data=["Date"], trendline="ols")
+    
+    if not corr_df.empty:
+        scatter = px.scatter(
+            corr_df, x="AvgTemperature", y="EnergyConsumption",
+            color="City", opacity=0.7,
+            trendline="ols",
+            title="Temperature vs. Energy Demand",
+            labels={"AvgTemperature": "Avg Temp (°F)", "EnergyConsumption": "Energy Load"},
+            height=600
+        )
         st.plotly_chart(scatter, use_container_width=True)
+        
         try:
             model = ols("EnergyConsumption ~ AvgTemperature", data=corr_df).fit()
-            coef = model.params["AvgTemperature"]
-            intercept = model.params["Intercept"]
-            r2 = model.rsquared
-            st.markdown(f"**Regression equation:** Energy = {coef:.3f} × Temp + {intercept:.3f}")
-            st.markdown(f"**R-squared:** {r2:.3f}")
-            # Pearson correlation
-            pearson = corr_df["AvgTemperature"].corr(corr_df["EnergyConsumption"])
-            st.markdown(f"**Pearson r:** {pearson:.3f}")
-        except Exception as e:
-            st.warning("Regression failed: %s", e)
+            st.info(f"R-Squared: **{model.rsquared:.3f}** (Indicator of correlation strength)")
+        except:
+            pass
+    else:
+        st.info("Insufficient data for correlation analysis.")
 
-    # --- Visualization 4: Heatmap (temp range × day of week) ---
-    st.subheader("🔥 Usage Patterns Heatmap")
-    heat_city = st.selectbox("Filter heatmap by city", ["All Cities"] + selected_cities, index=0)
+    # 5. USAGE HEATMAP
+    st.header("4. Usage Heatmap")
+    heat_city = st.selectbox("Filter Heatmap", ["All Cities"] + selected_cities)
+    
     if heat_city == "All Cities":
         heat_df = df.copy()
     else:
         heat_df = df[df["City"] == heat_city].copy()
-    if heat_df.empty:
-        st.info("No data for heatmap.")
-    else:
-        # Restore: Remove observed=False from groupby
-        df["TempRange"] = pd.cut(
-            df["AvgTemperature"],
+
+    if not heat_df.empty:
+        heat_df["TempRange"] = pd.cut(
+            heat_df["AvgTemperature"],
             bins=[-100, 50, 60, 70, 80, 90, 200],
             labels=["<50°F", "50-60°F", "60-70°F", "70-80°F", "80-90°F", ">90°F"]
         )
-        df["DayOfWeek"] = pd.to_datetime(df["Date"]).dt.day_name()
-        heatmap_df = df.groupby(["TempRange", "DayOfWeek"])["EnergyConsumption"].mean().unstack().fillna(0)
+        heat_df["DayOfWeek"] = heat_df["Date"].dt.day_name()
+        days_order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        
+        heatmap_data = heat_df.groupby(["TempRange", "DayOfWeek"], observed=False)["EnergyConsumption"].mean().unstack().reindex(columns=days_order).fillna(0)
 
-        heat_fig = px.imshow(
-            heatmap_df.values,
-            x=heatmap_df.columns,
-            y=heatmap_df.index,
-            color_continuous_scale=px.colors.diverging.RdYlBu[::-1],
-            text_auto=True,
+        fig_heat = px.imshow(
+            heatmap_data,
+            labels=dict(x="Day", y="Temp Range", color="Avg Load"),
+            x=days_order,
+            color_continuous_scale="RdYlBu_r",
             aspect="auto",
-            labels=dict(x="Day of Week", y="Temperature Range", color="Avg Usage"),
-            title="Average Energy Usage by Temp Range & Day"
+            text_auto=".2s",  # Shows values like 2M, 500k
+            height=600
         )
-        st.plotly_chart(heat_fig, use_container_width=True)
+        fig_heat.update_layout(title=f"Avg Energy Load by Temp & Day ({heat_city})")
+        st.plotly_chart(fig_heat, use_container_width=True)
+    else:
+        st.info("No data available for heatmap.")
 
-st.caption("Notes: Temperature is in °F. If the pipeline fails to fetch from an API, it may use a synthetic fallback dataset (check pipeline.log for details).")
+    # 6. DATA QUALITY CHECKER
+    with st.expander("🛠️ Data Quality Audit Log"):
+        dq = data_quality_report(df)
+        st.markdown(f"**Total Records Analyzed:** {dq['rows']}")
+        st.markdown(f"**Data Freshness:** Data up to {dq['freshness']}")
+        
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Missing Values", sum(dq['missing_values'].values()))
+        c2.metric("Temp Outliers", dq['outliers_temp'])
+        c3.metric("Energy Outliers", dq['outliers_energy'])
+        
+        if sum(dq['missing_values'].values()) > 0:
+            st.json(dq['missing_values'])
+        else:
+            st.success("✅ No missing values detected in the current view.")

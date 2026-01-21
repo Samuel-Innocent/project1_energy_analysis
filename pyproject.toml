@@ -12,9 +12,10 @@ dependencies = [
   "statsmodels>=0.14",
   "streamlit>=1.37",
   "pyyaml>=6.0",
+  "matplotlib>=3.8",
 ]
 
-[tool.uv]
-dev-dependencies = [
+[dependency-groups]
+dev = [
   "pytest>=8.0"
 ]

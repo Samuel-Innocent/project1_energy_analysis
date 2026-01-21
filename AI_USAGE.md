@@ -6,6 +6,9 @@ The purpose is to demonstrate practical, real-world problem-solving skills, espe
 
 ## AI Tools Used
 - **ChatGPT** (OpenAI)
+- **Gemini**
+
+One specific challenge AI helped me solve was the dashboard styling. My app was breaking in 'Dark Mode,' making text invisible. I worked with Gemini to write adaptive CSS that automatically adjusts the text color based on the user's theme, ensuring the dashboard looks professional in any environment.
 
 ## Most Effective Prompts
 - *"Enhance the Streamlit dashboard to meet the visualization requirements: interactive map, dropdown menu, dual-axis time series, correlation plot with regression, and usage patterns heatmap"*

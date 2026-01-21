@@ -11,9 +11,11 @@ venv/
 
 # Data/cache
 data/raw/
-data/processed/
+#data/processed/
 cache/
 
 # OS files
 .DS_Store
 Thumbs.db
+
+.env
